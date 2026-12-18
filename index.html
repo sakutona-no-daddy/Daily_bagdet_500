@@ -10,6 +10,9 @@
       --primary: #10b981;
       --primary-dark: #059669;
       --danger: #ef4444;
+      --trip: #2563eb;
+      --trip-bg: #eff6ff;
+      --trip-border: #bfdbfe;
       --bg: #f8fafc;
       --card: #ffffff;
       --text: #0f172a;
@@ -84,11 +87,16 @@
       background: #fff;
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 12px 16px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .status-top-row {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 14px;
     }
     .status-left {
       display: flex;
@@ -103,14 +111,21 @@
       font-size: 14px;
       font-weight: 800;
       color: #334155;
+      margin-top: 2px;
+    }
+    .status-actions {
+      display: flex;
+      gap: 8px;
     }
     .work-toggle-btn {
+      flex: 1;
       border: none;
       border-radius: 10px;
-      padding: 8px 14px;
-      font-size: 13px;
+      padding: 8px 10px;
+      font-size: 12px;
       font-weight: 700;
       cursor: pointer;
+      text-align: center;
     }
     .work-toggle-btn.btn-is-working {
       background: #ecfdf5;
@@ -121,6 +136,23 @@
       background: #f1f5f9;
       color: var(--subtext);
       border: 1px solid var(--border);
+    }
+    .trip-toggle-btn {
+      flex: 1;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      background: #f8fafc;
+      color: var(--subtext);
+      border: 1px solid var(--border);
+    }
+    .trip-toggle-btn.active {
+      background: var(--trip-bg);
+      color: var(--trip);
+      border: 1px solid var(--trip-border);
     }
     .balance-card {
       background: var(--card);
@@ -368,11 +400,16 @@
   </div>
 
   <div class="work-status-card">
-    <div class="status-left">
-      <span class="day-type-badge" id="dayTypeBadge">カレンダー判定</span>
-      <span class="day-type-name" id="dayTypeName">平日</span>
+    <div class="status-top-row">
+      <div class="status-left">
+        <span class="day-type-badge" id="dayTypeBadge">カレンダー判定</span>
+        <span class="day-type-name" id="dayTypeName">平日</span>
+      </div>
     </div>
-    <button class="work-toggle-btn" id="workToggleBtn">出勤 (+500円)</button>
+    <div class="status-actions">
+      <button class="work-toggle-btn" id="workToggleBtn">出勤 (+500円)</button>
+      <button class="trip-toggle-btn" id="tripToggleBtn">✈️ 出張 (+500円)</button>
+    </div>
   </div>
 
   <div class="balance-card">
@@ -383,8 +420,8 @@
 
   <div class="stats-grid">
     <div class="stat-box">
-      <div class="stat-title">出勤日数</div>
-      <div class="stat-value" id="daysCount">1日</div>
+      <div class="stat-title">出勤 / 出張</div>
+      <div class="stat-value" id="daysCount">1日 / 0回</div>
     </div>
     <div class="stat-box">
       <div class="stat-title">累計予算</div>
@@ -433,6 +470,7 @@
 
   <script>
     const DAILY_BUDGET = 500;
+    const TRIP_BONUS = 500;
     const STORAGE_KEY = 'daily_allowance_workday_v5';
 
     function getJapaneseHolidayName(d) {
@@ -489,7 +527,9 @@
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         try {
-          return JSON.parse(saved);
+          const parsed = JSON.parse(saved);
+          if (!parsed.tripDays) parsed.tripDays = {};
+          return parsed;
         } catch (e) {}
       }
       const today = getTodayStr();
@@ -497,6 +537,7 @@
         startDate: today,
         dayOffset: 0,
         workDayOverrides: {},
+        tripDays: {},
         expenses: []
       };
       saveData(init);
@@ -521,6 +562,11 @@
       return isDefaultWorkDay(dateObj);
     }
 
+    function isTripDay(dateObj, tripDays) {
+      const str = getTodayStr(dateObj);
+      return Boolean(tripDays && tripDays[str]);
+    }
+
     function calculateStats(data) {
       const start = new Date(data.startDate);
       const current = getCurrentDate(data);
@@ -529,16 +575,20 @@
       current.setHours(0,0,0,0);
 
       let workDaysCount = 0;
+      let tripDaysCount = 0;
       const curr = new Date(start);
 
       while (curr <= current) {
         if (isWorkingDay(curr, data.workDayOverrides)) {
           workDaysCount++;
         }
+        if (isTripDay(curr, data.tripDays)) {
+          tripDaysCount++;
+        }
         curr.setDate(curr.getDate() + 1);
       }
 
-      const totalBudget = workDaysCount * DAILY_BUDGET;
+      const totalBudget = (workDaysCount * DAILY_BUDGET) + (tripDaysCount * TRIP_BONUS);
       const totalExpense = data.expenses.reduce((sum, item) => sum + item.amount, 0);
       const balance = totalBudget - totalExpense;
 
@@ -552,6 +602,7 @@
 
       return {
         workDaysCount,
+        tripDaysCount,
         totalBudget,
         totalExpense,
         balance,
@@ -567,12 +618,14 @@
       const data = loadData();
       const stats = calculateStats(data);
       const isWorking = isWorkingDay(stats.current, data.workDayOverrides);
+      const isTrip = isTripDay(stats.current, data.tripDays);
 
       document.getElementById('displayDate').textContent = `${stats.todayStr.replace(/-/g, '/')} (${stats.dayOfWeekStr})`;
 
       const dayTypeNameEl = document.getElementById('dayTypeName');
       const dayTypeBadgeEl = document.getElementById('dayTypeBadge');
       const toggleBtn = document.getElementById('workToggleBtn');
+      const tripBtn = document.getElementById('tripToggleBtn');
 
       let defaultStatusText = '平日';
       if (stats.holidayName) defaultStatusText = `祝日 (${stats.holidayName})`;
@@ -580,19 +633,39 @@
 
       dayTypeBadgeEl.textContent = `カレンダー: ${defaultStatusText}`;
 
-      if (isWorking) {
-        dayTypeNameEl.textContent = '💼 本日: 出勤日 (+500円)';
+      const todayBudget = (isWorking ? DAILY_BUDGET : 0) + (isTrip ? TRIP_BONUS : 0);
+
+      if (isWorking && isTrip) {
+        dayTypeNameEl.textContent = `💼✈️ 出勤 ＋ 出張 (+${todayBudget.toLocaleString()}円)`;
+        dayTypeNameEl.style.color = '#2563eb';
+      } else if (isWorking) {
+        dayTypeNameEl.textContent = `💼 本日: 出勤日 (+${todayBudget.toLocaleString()}円)`;
         dayTypeNameEl.style.color = '#059669';
-        toggleBtn.textContent = '休みに変更する';
-        toggleBtn.className = 'work-toggle-btn btn-is-holiday';
+      } else if (isTrip) {
+        dayTypeNameEl.textContent = `✈️ 本日: 出張のみ (+${todayBudget.toLocaleString()}円)`;
+        dayTypeNameEl.style.color = '#2563eb';
       } else {
         dayTypeNameEl.textContent = '☕ 本日: 休日 (予算加算なし)';
         dayTypeNameEl.style.color = '#64748b';
-        toggleBtn.textContent = '休日出勤にする (+500円)';
+      }
+
+      if (isWorking) {
+        toggleBtn.textContent = '休みに変更';
+        toggleBtn.className = 'work-toggle-btn btn-is-holiday';
+      } else {
+        toggleBtn.textContent = '出勤にする (+500円)';
         toggleBtn.className = 'work-toggle-btn btn-is-working';
       }
 
-      document.getElementById('daysCount').textContent = `${stats.workDaysCount}日分`;
+      if (isTrip) {
+        tripBtn.textContent = '✈️ 出張中 (解除する)';
+        tripBtn.className = 'trip-toggle-btn active';
+      } else {
+        tripBtn.textContent = '✈️ 出張にする (+500円)';
+        tripBtn.className = 'trip-toggle-btn';
+      }
+
+      document.getElementById('daysCount').textContent = `${stats.workDaysCount}日 / ${stats.tripDaysCount}回`;
       document.getElementById('totalBudget').textContent = `${stats.totalBudget.toLocaleString()}円`;
       document.getElementById('totalExpense').textContent = `${stats.totalExpense.toLocaleString()}円`;
       document.getElementById('todayExpenseLabel').textContent = `今日: ${stats.todayExpense.toLocaleString()}円`;
@@ -638,6 +711,19 @@
 
       if (!data.workDayOverrides) data.workDayOverrides = {};
       data.workDayOverrides[dateStr] = !currentStatus;
+
+      saveData(data);
+      renderUI();
+    };
+
+    document.getElementById('tripToggleBtn').onclick = () => {
+      const data = loadData();
+      const current = getCurrentDate(data);
+      const dateStr = getTodayStr(current);
+      const currentTrip = isTripDay(current, data.tripDays);
+
+      if (!data.tripDays) data.tripDays = {};
+      data.tripDays[dateStr] = !currentTrip;
 
       saveData(data);
       renderUI();
